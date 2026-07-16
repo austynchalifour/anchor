@@ -28,6 +28,12 @@ npm run dev                          # Next.js UI + gateway + scheduler
 
 Open **http://127.0.0.1:3000** — Chat, Skills, Proposals, Memory, Audit.
 
+### Vercel
+
+APIs boot Milo lazily (SQLite under `/tmp`). Set Node **22.x**. WebSocket gateway is not available on Vercel — chat uses `/api/chat` automatically.
+
+Full gateway + cron + sandbox still need self-hosting (`npm run dev` / your own Node host).
+
 Mock model without a live LLM:
 
 ```bash

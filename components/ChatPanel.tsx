@@ -8,21 +8,58 @@ type ChatMsg = {
   text: string;
 };
 
+type Transport = "ws" | "http" | "connecting";
+
 export function ChatPanel() {
   const [status, setStatus] = useState("connecting…");
+  const [transport, setTransport] = useState<Transport>("connecting");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const transportRef = useRef<Transport>("connecting");
 
   useEffect(() => {
+    let cancelled = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const useHttp = (reason: string) => {
+      if (cancelled || transportRef.current === "http") return;
+      transportRef.current = "http";
+      setTransport("http");
+      setStatus(`http · ${reason}`);
+      try {
+        wsRef.current?.close();
+      } catch {
+        // ignore
+      }
+      wsRef.current = null;
+    };
+
+    // Vercel / hosts without a custom server have no /ws upgrade
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
+    } catch {
+      useHttp("websocket unavailable");
+      return;
+    }
     wsRef.current = ws;
 
+    fallbackTimer = setTimeout(() => {
+      if (transportRef.current === "connecting") {
+        useHttp("gateway offline — using API");
+      }
+    }, 1500);
+
     ws.onopen = () => {
+      if (cancelled) return;
+      clearTimeout(fallbackTimer);
+      transportRef.current = "ws";
+      setTransport("ws");
       setStatus(`connected · ${location.host}`);
       ws.send(
         JSON.stringify({
@@ -32,8 +69,14 @@ export function ChatPanel() {
         }),
       );
     };
-    ws.onclose = () => setStatus("disconnected");
-    ws.onerror = () => setStatus("connection error");
+    ws.onclose = () => {
+      if (transportRef.current === "ws") {
+        useHttp("disconnected — using API");
+      }
+    };
+    ws.onerror = () => {
+      useHttp("websocket error — using API");
+    };
     ws.onmessage = (ev) => {
       try {
         const env = JSON.parse(ev.data as string) as {
@@ -70,6 +113,8 @@ export function ChatPanel() {
     };
 
     return () => {
+      cancelled = true;
+      clearTimeout(fallbackTimer);
       ws.close();
       wsRef.current = null;
     };
@@ -79,11 +124,35 @@ export function ChatPanel() {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [messages]);
 
-  function onSubmit(e: FormEvent) {
+  async function sendHttp(text: string) {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, sessionId, userId: "local" }),
+    });
+    const data = (await res.json()) as {
+      error?: string;
+      reply?: string;
+      sessionId?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error ?? `HTTP ${res.status}`);
+    }
+    if (data.sessionId) setSessionId(data.sessionId);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        text: data.reply ?? "",
+      },
+    ]);
+  }
+
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const text = input.trim();
-    const ws = wsRef.current;
-    if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!text || busy) return;
 
     setMessages((prev) => [
       ...prev,
@@ -91,19 +160,38 @@ export function ChatPanel() {
     ]);
     setInput("");
     setBusy(true);
-    ws.send(
-      JSON.stringify({
-        type: "message.inbound",
-        id: crypto.randomUUID(),
-        sessionId,
-        payload: {
-          channelId: "web",
-          userId: "local",
-          text,
-          timestamp: Date.now(),
+
+    try {
+      const ws = wsRef.current;
+      if (transport === "ws" && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: "message.inbound",
+            id: crypto.randomUUID(),
+            sessionId,
+            payload: {
+              channelId: "web",
+              userId: "local",
+              text,
+              timestamp: Date.now(),
+            },
+          }),
+        );
+      } else {
+        await sendHttp(text);
+        setBusy(false);
+      }
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: "system",
+          text: err instanceof Error ? err.message : String(err),
         },
-      }),
-    );
+      ]);
+      setBusy(false);
+    }
   }
 
   return (
@@ -185,7 +273,7 @@ export function ChatPanel() {
       </div>
 
       <form
-        onSubmit={onSubmit}
+        onSubmit={(e) => void onSubmit(e)}
         style={{
           display: "flex",
           gap: "0.5rem",

@@ -17,6 +17,24 @@ import { AgentRuntime } from "./runtime/agent.js";
 import type { ChannelAdapter } from "./channels/types.js";
 import type { InboundMessage } from "./types.js";
 
+function safeMkdir(dir: string): void {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") return;
+    if (fs.existsSync(dir)) return;
+    // Read-only deploy FS: OK if the directory already shipped with the bundle
+    if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
+      if (!fs.existsSync(dir)) {
+        throw err;
+      }
+      return;
+    }
+    throw err;
+  }
+}
+
 export type MiloApp = {
   config: MiloConfig;
   db: Db;
@@ -39,11 +57,9 @@ export async function createApp(
 ): Promise<MiloApp> {
   const config = loadConfig(configPath);
   const workspace = resolveWorkspace(config);
-  fs.mkdirSync(workspace, { recursive: true });
-  fs.mkdirSync(path.join(workspace, "skills"), { recursive: true });
-  fs.mkdirSync(path.dirname(path.resolve(config.memory.dbPath)), {
-    recursive: true,
-  });
+  safeMkdir(workspace);
+  safeMkdir(path.join(workspace, "skills"));
+  safeMkdir(path.dirname(path.resolve(config.memory.dbPath)));
 
   const db = openDb(config.memory.dbPath);
   const audit = new AuditLog(db, config.security.audit.enabled);

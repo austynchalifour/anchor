@@ -103,16 +103,48 @@ export type MiloConfig = z.infer<typeof ConfigSchema>;
 
 export function loadConfig(configPath = "config.yaml"): MiloConfig {
   const resolved = path.resolve(configPath);
-  if (!fs.existsSync(resolved)) {
+  let configFile = resolved;
+
+  if (!fs.existsSync(configFile)) {
     const example = path.resolve("config.example.yaml");
     if (!fs.existsSync(example)) {
       throw new Error(`No config at ${resolved} and no config.example.yaml`);
     }
-    fs.copyFileSync(example, resolved);
-    console.warn(`[config] Created ${resolved} from config.example.yaml`);
+    // Prefer copying locally; on read-only hosts (Vercel) just read the example.
+    try {
+      fs.copyFileSync(example, resolved);
+      console.warn(`[config] Created ${resolved} from config.example.yaml`);
+      configFile = resolved;
+    } catch {
+      console.warn(
+        `[config] Using ${example} (could not write ${resolved} — read-only FS)`,
+      );
+      configFile = example;
+    }
   }
-  const raw = yaml.load(fs.readFileSync(resolved, "utf8"));
+
+  const raw = yaml.load(fs.readFileSync(configFile, "utf8"));
   const parsed = ConfigSchema.parse(raw);
+
+  // Serverless / env overrides (writable DB path, workspace root)
+  if (process.env.MILO_DB_PATH) {
+    parsed.memory.dbPath = process.env.MILO_DB_PATH;
+  }
+  if (process.env.MILO_WORKSPACE) {
+    parsed.workspace.root = process.env.MILO_WORKSPACE;
+  }
+  if (process.env.VERCEL || process.env.MILO_SERVERLESS === "1") {
+    // Never try to bind a listener in serverless — APIs use in-process runtime
+    parsed.channels.telegram.enabled = false;
+    parsed.scheduler.enabled = false;
+    parsed.security.sandbox.allowHostFallback = false;
+    if (!process.env.MILO_DB_PATH) {
+      parsed.memory.dbPath = path.join(
+        process.env.TMPDIR || "/tmp",
+        "milo.db",
+      );
+    }
+  }
 
   if (parsed.gateway.remote.enabled && !parsed.gateway.remote.token) {
     throw new Error(
