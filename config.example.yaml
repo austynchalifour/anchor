@@ -1,0 +1,75 @@
+# Milo example configuration — copy to config.yaml and edit.
+# Defaults are secure: loopback bind, sandbox required, high-risk tools denied for non-primary sessions.
+
+gateway:
+  bind: "127.0.0.1"
+  port: 3000
+  remote:
+    enabled: false
+    token: "" # required when remote.enabled is true
+
+workspace:
+  root: "./workspace"
+
+model:
+  defaultProvider: "ollama" # openai | ollama
+  providers:
+    openai:
+      baseUrl: "https://api.openai.com/v1"
+      apiKeyEnv: "OPENAI_API_KEY"
+      model: "gpt-4o-mini"
+    ollama:
+      baseUrl: "http://127.0.0.1:11434/v1"
+      apiKeyEnv: "" # unused for local
+      model: "llama3.2"
+
+channels:
+  web:
+    enabled: true
+    path: "/chat"
+  telegram:
+    enabled: false
+    tokenEnv: "TELEGRAM_BOT_TOKEN"
+    allowedUserIds: [] # empty = deny all until allowlisted
+
+security:
+  defaults:
+    # Global ceiling for non-primary sessions
+    denyForNonPrimary:
+      - shell
+      - browser
+      - credentials
+      - payments
+  sandbox:
+    backend: "docker" # docker | none (none only if allowHostFallback)
+    image: "node:20-alpine"
+    allowHostFallback: false # fail closed if Docker unavailable
+    network: "none" # none | bridge (skills still need permissions.network)
+  audit:
+    enabled: true
+
+memory:
+  dbPath: "./data/milo.db"
+  maxValueChars: 4000
+
+scheduler:
+  enabled: true
+  timezone: "America/New_York"
+  jobs:
+    - id: morning-briefing
+      cron: "0 8 * * *"
+      prompt: "Give a short morning briefing based on memory and recent context."
+      channel: web
+      enabled: false # enable after first successful start
+
+tools:
+  payments:
+    enabled: false
+    requireConfirmation: true
+  browser:
+    enabled: false
+
+selfImprove:
+  enabled: true
+  autoProposeAfterSteps: 3 # propose skill after novel multi-step success
+  proposalsDir: "skills/_proposals"

@@ -1,0 +1,44 @@
+{
+  "name": "milo",
+  "version": "0.1.0",
+  "description": "Unified agentic platform — OpenClaw gateway/skills + Hermes self-improvement (Next.js UI)",
+  "type": "module",
+  "bin": {
+    "milo": "./dist/index.js"
+  },
+  "scripts": {
+    "dev": "tsx server.ts",
+    "dev:mock": "tsx server.ts --mock-model",
+    "build": "next build && tsc -p tsconfig.milo.json",
+    "start": "tsx server.ts",
+    "start:prod": "tsx server.ts",
+    "start:gateway": "tsx src/index.ts start",
+    "demo:self-improve": "tsx src/scripts/demo-self-improve.ts",
+    "skill:list": "tsx src/index.ts skill list",
+    "typecheck": "tsc -p tsconfig.milo.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "js-yaml": "^4.1.0",
+    "next": "^15.2.4",
+    "node-cron": "^3.0.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "uuid": "^11.1.0",
+    "ws": "^8.18.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.13.10",
+    "@types/node-cron": "^3.0.11",
+    "@types/react": "^19.0.12",
+    "@types/react-dom": "^19.0.4",
+    "@types/ws": "^8.18.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
