@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createApp, type MiloApp } from "../src/app.js";
+import { createApp, type MiloApp } from "@/src/app";
 
 const globalForMilo = globalThis as unknown as {
   __miloApp?: MiloApp;
